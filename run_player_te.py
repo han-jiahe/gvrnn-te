@@ -46,6 +46,7 @@ import config
 from mte import (conditional_discrete_mte, conditional_gaussian_mte,
                  conditional_ksg_mte, effective_te, gaussian_mte_pvalue,
                  pca_fit, pca_transform, standardize, surrogate_mte)
+from mte.significance import bh_fdr_adjusted
 from mte.discrete import quantize_channels, quantize_with
 
 
@@ -307,6 +308,24 @@ def main(argv=None):
 
     results, skipped, _, n = run_pairs(z, players, pairs, cfg, opts, pm)
 
+    # BH-FDR (q=alpha) over the whole (pair x method x param) family
+    # (PROTOCOL.md sec. 8): annotate every estimate with its adjusted
+    # p-value and the reject flag.
+    p_records = []
+    for pair_key, methods in results.items():
+        for method, params in methods.items():
+            for pkey, vals in params.items():
+                p_records.append((pair_key, method, pkey, vals["p"]))
+    if p_records:
+        adj, sig = bh_fdr_adjusted([r[3] for r in p_records], cfg.alpha)
+        for (pair_key, method, pkey, _), p_bh, bh_sig in zip(
+                p_records, adj, sig):
+            results[pair_key][method][pkey]["p_bh"] = float(p_bh)
+            results[pair_key][method][pkey]["bh_sig"] = bool(bh_sig)
+        print(f"[run_player_te] BH-FDR q={cfg.alpha}: "
+              f"{int(sig.sum())}/{len(p_records)} estimates significant",
+              flush=True)
+
     # directed matrix summaries (raw / eff / p) per method x param
     Np = len(players)
     matrices = {}
@@ -331,6 +350,7 @@ def main(argv=None):
             "frame_range": args.frame_range, "mask_gaps": args.mask_gaps,
             "pairs": pairs, "gaussian_ridge": cfg.gaussian_ridge,
             "base": cfg.base,
+            "bh_fdr": {"q": cfg.alpha, "family": "pair x method x param"},
         },
         "input": {"latents": args.latents, "players": players,
                   "T_frames": T, "latent_dim": L,

@@ -11,7 +11,7 @@
 
 </div>
 
-> **Version**: 1.2.0
+> **Version**: 1.3.0
 
 > **Goal**: 从 SkillCorner 足球轨迹中提取 GVRNN 球员潜链，计算替补/被替补球员的
 > 带权成对传输熵（记为 $\dot{TE}$ ），并桥接信息变差率 $\dot{VI}$ 因果涌现的 $\Psi_A(\dot{VI})$ 下行指标——形成「潜链 → 信息流 → 宏观涌现」的完整管线。
@@ -27,7 +27,7 @@
 |---|---|---|---|
 | $TE(J \to I) = \sum_{i_{n+1}, i_n^{(k)}, j_n^{(l)}} p(i_{n+1}, i_n^{(k)}, j_n^{(l)}) \log \frac{p(i_{n+1} \mid i_n^{(k)}, j_n^{(l)})}{p(i_{n+1} \mid i_n^{(k)})}$ | $TE(J \to I) = \sum_{i_{n+1}, i_n, j_n} p(i_{n+1}, i_n, j_n) \log \frac{p(i_{n+1} \mid i_n, j_n)}{p(i_{n+1} \mid i_n)}$ | $TE(J \to I) = I\left(j_n^{(l)}; i_{n+1} \mid i_n^{(k)}\right)$ | $TE(A \to B) = I\left(z^A_{t-1}; z^B_t \mid z^B_{t-1}\right)$ |
 
-如上最右侧公式表示，在给定 $z^B_{t-1}$ 的条件下， $z^A_{t-1}$ 与 $z^B_t$ 之间的条件互信息；其实现采用高斯闭式解、KSG、离散 plug-in 三种估计器，并结合 200 次块置换代理检验与 BH-FDR 校正（`mte/`、`run_player_mte.py`）。
+如上最右侧公式表示，在给定 $z^B_{t-1}$ 的条件下， $z^A_{t-1}$ 与 $z^B_t$ 之间的条件互信息；其实现采用高斯闭式解、KSG、离散 plug-in 三种估计器，并结合 200 次块置换代理检验与 BH-FDR 校正（`mte/`、`run_player_te.py`，输出含每个估计的 `p_bh` / `bh_sig`）。**20 场正式实验结果**见 `results/player_te_20/`（平均 TE_eff = 0.0046 bit，1472/1800 = 81.8% 显著，方向性 ρ=0.67 · Wilcoxon p=0.0069）。
 > 注：本项目中部分文件会把“传输熵”写成“转移熵”方便理解，含义相同
 
 3. **带权成对传输熵**（记为 $\dot{TE}$ ，代码标识 `dotTE`）：
@@ -42,13 +42,17 @@ $$\Psi_A(\dot{VI}) = I\left(\dot{VI}_t;\, \dot{VI}_{t'}\right) - \sum_{i \in S} 
 
 其中信息变差率 $\dot{VI}$ 即逐样本 Variation of Information（Pereira et al. 2021）；MI 直接取自 vi-te 产出，本仓库只做减法（`te_emergence/sub_gain.py`）。
 
-5. **研究产出**：m2 实验（比赛 1886347 · Auckland 主队）——`dot_te.csv`、  
-`dot_te_report.md`、`sub_gain_report.md`、4 张管线结果图  
-（`results/subs_te/figures/`）、协议流程图（PROTOCOL.md §15）。
+5. **研究产出**：
+   - **20 场球员间 TE**（澳超 2024/25 官方全部场次，高斯闭式主口径 + 200 块置换 +
+     BH-FDR）：`results/player_te_20/`（report.md + 5 表 + 7 图，协议 §16）；
+   - **m2 实验**（比赛 1886347 · Auckland 主队，单场探索性）——`dot_te.csv`、
+     `dot_te_report.md`、`sub_gain_report.md`、4 张管线结果图
+     （`results/subs_te/figures/`）、协议流程图（PROTOCOL.md §15）。
 
-- 方法学协议见 [PROTOCOL.md](PROTOCOL.md)（估计器、代理检验、守卫，含 $\dot{TE}$ 与 $\Psi_A(\dot{VI})$ 的定义）
+- 方法学协议见 [PROTOCOL.md](PROTOCOL.md)（估计器、代理检验、守卫，含 $\dot{TE}$ 与 $\Psi_A(\dot{VI})$ 的定义与 20 场正式口径 §16）
 - 高斯 TE 闭式推导见 [docs/te_gaussian_explained.md](docs/te_gaussian_explained.md)
-- VI 桥接的 10 场成果报告由 `te_emergence/report.py` 生成（`results/vi_te_report.md`）
+- 20 场球员间 TE 实验报告见 [results/player_te_20/report.md](results/player_te_20/report.md)
+- VI 桥接成果报告由 `te_emergence/report.py` 生成（`results/vi_te_report.md`；数据为官方 opendata 的 20 场，其中 10 场已完成 vi-te 口径）
 
 
 ## 仓库布局
@@ -59,15 +63,18 @@ $$\Psi_A(\dot{VI}) = I\left(\dot{VI}_t;\, \dot{VI}_{t'}\right) - \sum_{i \in S} 
 | `mte/` | 成对 TE 估计器栈（gaussian 闭式 / KSG / 离散 + 代理显著性 + BH-FDR） |
 | `te_emergence/` | 因果涌现计算与应用层（pool / figures / diagrams / latent / report / sub_gain / sub_figures） |
 | `config.py` | 全部可调参数（潜维度、stride、k、代理数等）的唯一事实源 |
-| `data_loading.py` | SkillCorner 轨迹 → GVRNN npz 导出（含 `--player-ids` 定制节点集） |
-| `run_player_mte.py` | 球员间成对 TE 全量计算 |
-| `run_player_te.py` | 底层 TE 运行器（窗口/掩码/冻结变换/代理） |
+| `data_loading.py` | SkillCorner 轨迹 → GVRNN npz 导出（含 `--player-ids` 定制节点集；缺 `phases_of_play.csv` 时用 `home_team_side` 兜底攻向） |
+| `run_player_mte.py` | 球员间成对 TE 全量计算（`run_player_te.py` 的旧别名） |
+| `run_player_te.py` | 底层 TE 运行器（窗口/掩码/冻结变换/代理；输出含 BH-FDR 的 `p_bh`/`bh_sig`） |
 | `run_subs_te.py` | 替补/被替补球员的带权成对传输熵（代码标识 `dotTE`，GVRNN 计算协议，§15） |
+| `scripts/` | 20 场批量流水线（`gvrnn_run.py` 全网格 / `gvrnn_te_gaussian.py` 高斯快路径 / `gvrnn_full_pipeline.py` 一键 / `gvrnn_analyze.py`、`gvrnn_report.py` 分析与报告，协议 §16） |
+| `tools/` | 数据下载 `fetch_match.py`（sha256 校验+断点续传）、`slim_latents.py`、`md_to_docx.py`、`verify_pdf.py` |
 | `latent_phase.py` | 潜状态 × 比赛阶段联合概率（离散计数，含 live/dead 与 live_only 口径） |
 | `phase_te.py` | 球员潜链 ↔ 比赛阶段链双向 TE（离散 plug-in + 块置换代理 + BH-FDR） |
 | `latent_pair_te.py` | 10 Hz 同协议球员↔球员潜链 TE（量级对照） |
 | `te_scale_compare.py` | 三族 TE（潜链↔潜链 / 潜链↔阶段 / VI↔球员）统一尺度对照报告 |
-| `results/subs_te/` | **带权成对传输熵 / Ψ_A 管线实验的结果与分析**（`pipeline_report.md` 汇总四图、`dot_te_report.md`、`sub_gain_report.md`、`dot_te.csv`、`subs_te_summary.json`、`figures/` 4 张管线结果图，随仓库发布） |
+| `results/player_te_20/` | **20 场球员间 TE 正式实验结果**（report.md、5 张表、7 张图，随仓库发布，协议 §16） |
+| `results/subs_te/` | **带权成对传输熵 / Ψ_A 管线实验的结果与分析（单场探索性）**（`pipeline_report.md` 汇总四图、`dot_te_report.md`、`sub_gain_report.md`、`dot_te.csv`、`subs_te_summary.json`、`figures/` 4 张管线结果图，随仓库发布） |
 | `tests/` | pytest 用例（全部合成数据，`python -m pytest tests/ -q`） |
 | `docs/` | 方法学文档与图 |
 
@@ -98,7 +105,8 @@ pip install -e .
 python -m data_loading --data-dir D:/FootaballDB/SkillCorner/opendata/data \
     --match 1886347 --team 4177 --out artifacts/m1/tracking.npz
 
-# 2. 训练 GVRNN（约 6–8 分钟/GPU；val NLL ≈ −10.4 为健康参考值）
+# 2. 训练 GVRNN（约 6–8 分钟/GPU；val NLL ≈ −10.4 为 m1 健康参考值，
+#    m2 实测 −9.95；早停轮数因数据而异）
 python -m gvrnn.train --npz artifacts/m1/tracking.npz \
     --out-dir artifacts/m1/model --device auto
 
@@ -117,7 +125,7 @@ python -m run_subs_te --latents artifacts/m2/latents.npz \
     --k 8 --out-dir results/subs_te
 
 # 6. VI 桥接（输入由 vi-te 的 run_all 产出）→ 汇总/检验/报告/图
-python -m te_emergence.pool        # 10 场汇总表 + 统计检验（默认读 results/）
+python -m te_emergence.pool        # 汇总表 + 统计检验（默认读 results/）
 python -m te_emergence.report      # vi_te_report.md 成果报告
 
 # 7. 替补信息增益 → Ψ_A(V̇I)（GVRNN 计算协议）
@@ -134,10 +142,25 @@ python -m te_emergence.sub_figures \
     --out-dir results/subs_te/figures
 ```
 
+**20 场批量流水线**（协议 §16，适合重跑正式实验；各步可断点续）：
+
+```bash
+# 数据下载（sha256 校验 + 断点续传；20 个 match_id 见 PROTOCOL.md §16）
+python tools/fetch_match.py 1874553 1886347 ... 2017461
+
+# 导出 → 训练 → 提取 → TE 全网格（或高斯快路径一键全流程）
+python scripts/gvrnn_run.py --teams home --epochs 30            # 全网格（KSG 约 300 倍耗时）
+python scripts/gvrnn_full_pipeline.py --epochs 30 --device cuda # 高斯主口径一键
+python scripts/gvrnn_analyze.py                                 # te_json → tables + figures
+python scripts/gvrnn_report.py                                  # → report.md
+```
+
 产出物中，模型与中间数据（`artifacts/`、`results/` 其余部分）已加入 `.gitignore`，
-不上传仓库；**第 5–8 步的结果与分析**（`results/subs_te/`：`pipeline_report.md` 汇总、
-`dot_te_report.md`、`sub_gain_report.md`、`dot_te.csv`、`subs_te_summary.json`、
-`figures/` 4 张图）**随仓库发布**。
+不上传仓库；**随仓库发布的实验产出**：
+- `results/player_te_20/`：20 场球员间 TE 正式实验（report.md、5 表、7 图）；
+- `results/subs_te/`：dotTE/Ψ_A 管线实验（单场探索性，显著性仅参考）——
+  `pipeline_report.md`、`dot_te_report.md`、`sub_gain_report.md`、`dot_te.csv`、
+  `subs_te_summary.json`、`figures/` 4 张图。
 
 ## 测试
 
@@ -148,9 +171,12 @@ python -m pytest tests/ -q     # 全部合成数据，无外部依赖
 ## 数据许可（SkillCorner opendata）
 
 - 数据来源：**[SkillCorner / opendata](https://github.com/SkillCorner/opendata)**（MIT License，© SkillCorner）。
-- 本仓库**不包含任何比赛数据**；请自行从 SkillCorner opendata 下载。
+- 本仓库**不包含任何比赛数据**；请自行从 SkillCorner opendata 下载（`tools/fetch_match.py`
+  提供 sha256 校验 + 断点续传下载）。
 - **使用该数据须注明来源**（"Data: SkillCorner Open Data, MIT licensed, © SkillCorner"），
   并在发布时**通知 SkillCorner**（见其仓库说明）。
+- 仓库发布的 `results/player_te_20/` 与 `results/subs_te/` 均为该数据的衍生结果，
+  同样受上述许可约束。
 - 本仓库代码以 MIT 许可发布（见 [LICENSE](LICENSE)），与数据许可相互独立。
 
 ## 关联仓库

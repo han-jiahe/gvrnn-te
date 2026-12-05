@@ -40,10 +40,13 @@ MTE 条件化"其余所有球员的历史"以剔除第三方中转与共同驱�
 - 坐标以球场中心为原点、米为单位，x=长边 ≈±52 m、y=短边 ≈±34 m；
 - 门将 = `player_role.name == "Goalkeeper"`；tracking 的 `player_id` == `_match.json`
   `players[].id`（非 `trackable_object`）；
-- 攻向来自 `phases_of_play.csv` 的 `attacking_side`。
+- 攻向来自 `phases_of_play.csv` 的 `attacking_side`；该文件缺失时（如 `1899585`）
+  由 `_match.json` 的 `home_team_side` 推导（`data_loading.attack_direction_by_team`
+  已内置该兜底）。
 
 ```
-1. 取数    SkillCorner Open Data（10 场 2024/25 澳超）
+1. 取数    SkillCorner Open Data（20 场 2024/25 澳超 = 官方 opendata 全部场次；
+           早先的「10 场」是旧版清单）
 2. 建视    data_loading.export_gvrnn_npz：选一队 10 名外场球员 + 球（门将排除），
            按每节攻向镜像 x → tracking_teamX.npz
 3. 训练    gvrnn.train：论文协议（50 帧窗口 50% 重叠、Adam 5e-4×0.999、教师强制、
@@ -98,7 +101,9 @@ $$TE_d = \sum p(y', y, x, z)\; \log_2 \frac{p(y' \mid y, x, z)}{p(y' \mid y, z)}
 1. **块置换代理**：只洗**源球员 A 的原始通道**（块长 25 帧@降采样率），B 与条件通道不动；
 2. **冻结变换**：PCA/标准化/K-means 只 fit 一次（真实数据），代理只 transform；
 3. S = 200：`TE_eff = raw − mean(代理)`，`p = (#{代理 ≥ raw}+1)/(S+1)`；
-4. **多重比较**：（对 × 方法 × 参数）族做 BH-FDR（q=0.05）；
+4. **多重比较**：（对 × 方法 × 参数）族做 BH-FDR（q=0.05）；`run_player_te` 与
+   `scripts/gvrnn_te_gaussian.py` 会把每个估计的 `p_bh`（BH 校正 p 值）与 `bh_sig`
+   （拒绝标志）写进输出 JSON（`mte/significance.bh_fdr_adjusted`）；
 5. 高斯法另报 Geweke χ² p。
 
 ## 9. 参数网格（config.py）
@@ -121,6 +126,7 @@ $$TE_d = \sum p(y', y, x, z)\; \log_2 \frac{p(y' \mid y, x, z)}{p(y' \mid y, z)}
   "input":  {"players": [0,1], "n_transitions": 4281, "latent_dim": 32},
   "results": {"0->1": {
       "gaussian": {"pca=1": {"raw": 0.0355, "eff": 0.030, "p": 0.005,
+                             "p_bh": 0.005, "bh_sig": true,
                              "chi2_p": 0.003, "surrogates": [200 个值]}},
       "ksg":      {"pca=1,k=3": {"raw": "...", "eff": "...", "p": "...", "surrogates": [...]}},
       "discrete": {"pca=1,K=3": {"raw": "...", "eff": "...", "p": "...", "surrogates": [...]}}
@@ -204,6 +210,11 @@ p=0.005（eff ≈ 0.003–0.006 bits），z→phi 全口径 8/8 显著（live_on
 
 ## 15. 带权成对转移熵（`dotTE`）：替补 / 被替补球员对队友的 TE（`run_subs_te.py`，GVRNN 计算协议）
 
+> ⚠️ **定位：单场探索性结果（m2 · 比赛 1886347 · Auckland 主队），显著性仅参考。**
+> 42 个有效对的 p 值全部压在地板 1/201、BH-FDR 全 True（p 地板比 BH 阈值粗 → 零功效），
+> 且 S 中的 Smith（31147）仅 6.95 跟踪分钟、短窗代理偏差最大。该方法管线保留，
+> 结论须待更大样本（如 20 场口径，§16）复核后才可作为正式发现。
+
 > 术语：**带权成对转移熵**（weighted pairwise transfer entropy）即「成对 TE 之和 ÷ 在场时间」，
 > 记为 $\dot{TE}$ ；代码与结果文件沿用标识 `dotTE`（如 `dot_te.csv`、`--dot-te`、`dot_te_report.md`）。
 > 宏观涌现变量为**信息变差率** $\dot{VI}$ （逐样本 Variation of Information，Pereira et al. 2021），
@@ -244,7 +255,7 @@ flowchart TD
   D --> E["run_subs_te.py"]
   E --> E1["逐球员冻结 K-means<br/>（K=8 · z-score · seed 42）"]
   E --> E2["pair_mask：共同在场窗口<br/>（两端 live · 帧连续 · 同半场）"]
-  E1 --> F["54 有序对 TE（排除自己 + 换人伙伴）<br/>离散 plug-in · 200 块置换代理（块 25）· BH-FDR<br/>skipped：无共同在场 6 对"]
+  E1 --> F["48 对 TE（= 42 有效 + 6 skipped；54 为含换人伙伴的全对数）<br/>离散 plug-in · 200 块置换代理（块 25）· BH-FDR<br/>skipped：无共同在场 6 对"]
   E2 --> F
   F --> G["带权成对转移熵(p) = Σ_q TE_eff(p→q) / t_p<br/>t_p = live 帧数 / 600（跟踪分钟）"]
   G --> H{"S：带权成对转移熵(替补) − (首发) > 0 的替补<br/>43829 · 163972 · 31147 三名全胜"}
@@ -253,3 +264,33 @@ flowchart TD
   I --> J["Ψ_A(V̇I) = I(V̇I_t;V̇I_{t'}) − Σ_{i∈S} I(A^i_t;V̇I_{t'})<br/>P1 = 0.010953 · P2 = −0.002459 nats<br/>对照 Ψ_uncond：P2 = −0.042334"]
   J --> L["sub_gain_report.md"]
 ```
+
+## 16. 20 场球员间传输熵实验（`results/player_te_20/`，正式口径）
+
+> 交付包实验（2026-11-26）：SkillCorner Open Data **20 场**（澳超 2024/25 官方全部场次，
+> 每场主队 10 外场 + 球），方法代码为 v1.2.0（与仓库逐字节一致）。结果随仓库发布于
+> `results/player_te_20/`（5 表 + 7 图 + report.md）；批量/分析/报告脚本在 `scripts/`，
+> 数据下载等工具在 `tools/`。
+
+**口径**：
+- 主估计器 = **高斯闭式**（等价 Granger，0.4 ms/次）；KSG（124 ms/次）与离散 plug-in
+  因全量 ≈ 37 h **未跑**，如实声明（`scripts/gvrnn_te_gaussian.py` 为高斯快路径，
+  逐行复刻 `run_player_te` 的高斯分支，输出同一 schema + BH-FDR 标注）；
+- 1 Hz（stride=10）降采样压自相关；200 次块置换代理（块 25）、冻结变换；
+  **BH-FDR（q=0.05）逐场 × 方法 × 参数**（90 个对角外 p 值）；
+- 20 个 tag 的 match_id：1874553 1886347 1899585 1925299 1927964 1953632 1959846
+  1986691 1996435 1996436 2006229 2006363 2007448 2007721 2010085 2011166 2013725
+  2015213 2016236 2017461。
+
+**结果**：
+- 1800 个有向对，平均 TE_eff = **0.0046 bit**（95.1% 为正）；
+  **1472/1800 = 81.8%** 经 200 块置换 + BH-FDR 显著；
+- **方向性显著但弱**：两方向 Spearman ρ = 0.67、配对 Wilcoxon **p = 0.0069**
+  （900 无序对）、平均方向差 0.00269 bit ≈ 均值 58% → 读作「双向耦合网络」而非
+  单向驱动链；**10 场版 p = 0.37 → 20 场版 p = 0.0069**：弱效应需足够样本；
+- **TE 绝对量级不可跨场比较**：潜链是模型拟合产物，场均 TE_eff 跨场 188×
+  （0.00011 ~ 0.02165），可靠比较是「同一场内排序」；报告 §2 的 epochs 列为
+  墙钟估算（真实早停轮数以 `train_history.json` 为准）。
+
+**已知局限**：只取主队、未含门将与客队；1 Hz 丢失 1 s 内快耦合；换人球员只有部分
+在场时段；报告 §3.6 图为 PCA 维度敏感性（pca=1 vs pca=2，ρ=0.44）而非估计器对比。

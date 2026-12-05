@@ -57,18 +57,22 @@ def effective_te(te_raw: float, te_surrogates: np.ndarray) -> Tuple[float, float
     return eff, p
 
 
-def bh_fdr(pvals, q: float = 0.05):
-    """Benjamini-Hochberg: bool mask aligned with pvals (empty -> all False)."""
+def bh_fdr_adjusted(pvals, q: float = 0.05):
+    """Benjamini-Hochberg adjusted p-values and the reject mask (aligned with
+    pvals; empty -> all-False).  Adjusted values are the standard BH step-up
+    q-values (reverse cumulative minimum)."""
     pvals = np.asarray(pvals, dtype=float)
     n = len(pvals)
     if n == 0:
-        return np.zeros(0, dtype=bool)
+        return np.zeros(0, dtype=float), np.zeros(0, dtype=bool)
     order = np.argsort(pvals)
-    thr = None
-    for rank, i in enumerate(order, 1):
-        bh = q * rank / n
-        if pvals[i] <= bh:
-            thr = pvals[i]
-    if thr is None:
-        return np.zeros(n, dtype=bool)
-    return pvals <= thr
+    adj = pvals[order] * n / np.arange(1, n + 1)
+    adj = np.minimum.accumulate(adj[::-1])[::-1]
+    out = np.empty(n, dtype=float)
+    out[order] = np.clip(adj, 0.0, 1.0)
+    return out, out <= q
+
+
+def bh_fdr(pvals, q: float = 0.05):
+    """Benjamini-Hochberg: bool mask aligned with pvals (empty -> all False)."""
+    return bh_fdr_adjusted(pvals, q)[1]

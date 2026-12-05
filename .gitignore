@@ -13,6 +13,8 @@ dist/
 /results/*
 # 例外：dotTE/Ψ_A 管线实验的结果与分析随仓库发布
 !/results/subs_te/
+# 例外：20 场球员间传输熵实验结果（表格/图/报告）随仓库发布
+!/results/player_te_20/
 *.npz
 *.pt
 *.log

@@ -182,17 +182,39 @@ def _diff_velocity(x: np.ndarray, hz: float) -> np.ndarray:
 
 def attack_direction_by_team(data_dir: Path, match_id) -> dict:
     """{(period, team_id): +1 (left_to_right, toward +x) or -1} from the
-    phases-of-play file (mode of attacking_side over each team's phases)."""
+    phases-of-play file (mode of attacking_side over each team's phases).
+
+    Fallback for matches WITHOUT a phases-of-play file (e.g. 1899585 in the
+    SkillCorner opendata): derive the direction from match.json's
+    home_team_side list ("right_to_left" -> -1, "left_to_right" -> +1).
+    If neither source exists, returns {} and the exporter assumes +x with a
+    warning (see export_gvrnn_npz)."""
     p = match_dir(data_dir, match_id) / f"{match_id}_phases_of_play.csv"
     import csv
-    dirs = defaultdict(Counter)
-    with open(p, newline="") as f:
-        for row in csv.DictReader(f):
-            if row.get("attacking_side") and row.get("team_in_possession_id"):
-                key = (int(float(row["period"])), int(row["team_in_possession_id"]))
-                dirs[key][row["attacking_side"]] += 1
-    return {k: (+1 if c.most_common(1)[0][0] == "left_to_right" else -1)
-            for k, c in dirs.items()}
+    if p.exists():
+        dirs = defaultdict(Counter)
+        with open(p, newline="") as f:
+            for row in csv.DictReader(f):
+                if row.get("attacking_side") and row.get("team_in_possession_id"):
+                    key = (int(float(row["period"])), int(row["team_in_possession_id"]))
+                    dirs[key][row["attacking_side"]] += 1
+        return {k: (+1 if c.most_common(1)[0][0] == "left_to_right" else -1)
+                for k, c in dirs.items()}
+
+    meta = load_match_metadata(data_dir, match_id)
+    sides = meta.get("home_team_side") or []
+    home = int(meta["home_team"]["id"])
+    away = int(meta["away_team"]["id"])
+    out = {}
+    for i, side in enumerate(sides, start=1):
+        h = +1 if side == "left_to_right" else -1
+        out[(i, home)] = h
+        out[(i, away)] = -h
+    if out:
+        print(f"[data_loading] {match_id}: phases file missing - derived the "
+              f"attack direction from match.json home_team_side={sides}",
+              flush=True)
+    return out
 
 
 def export_gvrnn_npz(
