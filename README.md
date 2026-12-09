@@ -25,9 +25,9 @@
 
 | 显示概率展开形式 | 简化为1阶形式 | 条件互信息形式 | 面向源历史的成对形式 |
 |---|---|---|---|
-| $TE(J \to I) = \sum_{i_{n+1}, i_n^{(k)}, j_n^{(l)}} p(i_{n+1}, i_n^{(k)}, j_n^{(l)}) \log \frac{p(i_{n+1} \mid i_n^{(k)}, j_n^{(l)})}{p(i_{n+1} \mid i_n^{(k)})}$ | $TE(J \to I) = \sum_{i_{n+1}, i_n, j_n} p(i_{n+1}, i_n, j_n) \log \frac{p(i_{n+1} \mid i_n, j_n)}{p(i_{n+1} \mid i_n)}$ | $TE(J \to I) = I\left(j_n^{(l)}; i_{n+1} \mid i_n^{(k)}\right)$ | $TE(A \to B) = I\left(z^A_{t-1}; z^B_t \mid z^B_{t-1}\right)$ |
+| $TE(J \to I) = \sum_{i_{n+1}, i_n^{(k)}, j_n^{(l)}} p(i_{n+1}, i_n^{(k)}, j_n^{(l)}) \log \frac{p(i_{n+1} \mid i_n^{(k)}, j_n^{(l)})}{p(i_{n+1} \mid i_n^{(k)})}$ | $TE(J \to I) = \sum_{i_{n+1}, i_n, j_n} p(i_{n+1}, i_n, j_n) \log \frac{p(i_{n+1} \mid i_n, j_n)}{p(i_{n+1} \mid i_n)}$ | $TE(J \to I) = \sum_{i_{n+1}, i_n, j_n} I(j_n;\, i_{n+1} \mid i_n) $ | $TE(A \to B) = \sum_{z^A_{t-1}, z^B_t, z^B_{t-1}} I(z^A_{t-1};\, z^B_t \mid z^B_{t-1}) = \sum_{z^A_{t-1}, z^B_t, z^B_{t-1}} p(z^A_{t-1}, z^B_t, z^B_{t-1}) \log \frac{p(z^B_t \mid z^A_{t-1}, z^B_{t-1})}{p(z^B_t \mid z^B_{t-1})}$ |
 
-如上最右侧公式表示，在给定 $z^B_{t-1}$ 的条件下， $z^A_{t-1}$ 与 $z^B_t$ 之间的条件互信息；其实现采用高斯闭式解、KSG、离散 plug-in 三种估计器，并结合 200 次块置换代理检验与 BH-FDR 校正（`mte/`、`run_player_te.py`，输出含每个估计的 `p_bh` / `bh_sig`）。**20 场正式实验结果**见 `results/player_te_20/`（平均 TE_eff = 0.0046 bit，1472/1800 = 81.8% 显著，方向性 ρ=0.67 · Wilcoxon p=0.0069）。
+如上最右侧公式表示，在给定 $z^B_{t-1}$ 的条件下， $z^A_{t-1}$ 与 $z^B_t$ 之间的条件互信息（潜链为连续变量，公式中的求和应理解为积分，三种估计器即其数值实现）；其实现采用高斯闭式解、KSG、离散 plug-in 三种估计器，并结合 200 次块置换代理检验与 BH-FDR 校正（`mte/`、`run_player_te.py`，输出含每个估计的 `p_bh` / `bh_sig`）。**20 场正式实验结果**见 `results/player_te_20/`（平均 TE_eff = 0.0046 bit，1472/1800 = 81.8% 显著，方向性 ρ=0.67 · Wilcoxon p=0.0069）。
 > 注：本项目中部分文件会把“传输熵”写成“转移熵”方便理解，含义相同
 
 3. **带权成对传输熵**（记为 $\dot{TE}$ ，代码标识 `dotTE`）：
